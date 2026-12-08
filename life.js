@@ -2,6 +2,7 @@
    🎂 紀念日：正數（已經 N 天）、倒數（還有 N 天）、每年重複；點卡片換 日 → 週 → 月 → 年；安靜顯示下一個里程碑，不推播。
    📅 生活日曆：每天的流水帳＝上班範本＋Google 主要日曆＋修行（34）＋英文打卡（43）＋Claude 專案時間（筆電算好）＋自己補的事＋日記。
    這個檔在 app.js 之前載入；用到 app.js 的工具（$、esc、api、kvGet…）都在函式裡，執行時才找。
+   💭 隨手記（v0.7.0）：今天頁一張卡，存在 lifelogs 的 kind 'note'（在檔案最後面）。
    資料：手機存 kv 的 annivs、lifelogs；雲端 小輝日記_私人資料/生活紀錄/紀念日.json、手動紀錄.json（Code.gs v5 lifeSync 用 upd 合併）。 */
 
 const LIFE_CATS = [['work', '🏢', '上班'], ['family', '👨‍👩‍👧', '家庭'], ['xiu', '🪷', '修行'], ['learn', '📚', '學習'], ['health', '💪', '健康'], ['proj', '🛠️', '專案'], ['rest', '☕', '休息娛樂']];
@@ -260,6 +261,7 @@ function dayItems(date, md, logs) {
     items.push({ t: '23:59', cat: 'proj', title: `Claude 專案 ${hrs(tot)}`, sub: Object.entries(pj).sort((a, b) => b[1] - a[1]).map(([p, m]) => `${p} ${hrs(m)}`).join('、'), src: '筆電' });
   }
   for (const x of logs) if (x.kind === 'log' && x.date === date) items.push({ t: timeKey(x.time), cat: x.cat, title: x.text, sub: x.time || '', log: x });
+  for (const x of logs) if (x.kind === 'note' && x.date === date) items.push({ t: timeKey(x.time), cat: '', title: x.text, sub: `💭 隨手記 ${x.time || ''}`, src: '💭', note: x });   // v0.7.0
   return items.sort((a, b) => a.t.localeCompare(b.t));
 }
 const dayCats = items => [...new Set(items.filter(i => i.cat && !i.off).map(i => i.cat))];
@@ -286,10 +288,10 @@ async function paintLifeDay(date, box) {
   const draw = md => {
     const items = dayItems(date, md, logs);
     box.innerHTML = `<div class="life">
-      ${items.map((it, i) => `<div class="li ${it.cat ? 'k-' + it.cat : ''}${it.off ? ' off' : ''}" ${it.log ? `data-log="${esc(it.log.id)}"` : it.work ? 'data-work="1"' : ''}>
+      ${items.map((it, i) => `<div class="li ${it.cat ? 'k-' + it.cat : ''}${it.off ? ' off' : ''}" ${it.log ? `data-log="${esc(it.log.id)}"` : it.note ? `data-note="${esc(it.note.id)}"` : it.work ? 'data-work="1"' : ''}>
         <span class="lic">${it.cat ? LIFE_CAT[it.cat].icon : it.src || '•'}</span>
-        <span class="lit"><b>${esc(it.title)}</b>${it.log?.private ? ' 🔒' : ''}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>
-        ${it.log || it.work ? '<span class="lie">✏️</span>' : it.src ? `<span class="lis">${esc(it.src)}</span>` : ''}</div>`).join('') || '<p class="muted small">這天還沒有紀錄。</p>'}
+        <span class="lit"><b>${esc(it.title)}</b>${(it.log || it.note)?.private ? ' 🔒' : ''}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>
+        ${it.log || it.note || it.work ? '<span class="lie">✏️</span>' : it.src ? `<span class="lis">${esc(it.src)}</span>` : ''}</div>`).join('') || '<p class="muted small">這天還沒有紀錄。</p>'}
       <div id="lifeForm"></div>
       <button class="btn wide" id="addLog" type="button">＋ 補一筆</button>
       ${md?.errors?.length ? `<p class="muted small">⚠️ ${esc(md.errors.join('；'))}</p>` : ''}
@@ -300,6 +302,8 @@ async function paintLifeDay(date, box) {
       if (t.id === 'addLog') return logForm(date, null);
       const lg = t.closest?.('[data-log]');
       if (lg) return logForm(date, logs.find(x => x.id === lg.dataset.log));
+      const nt = t.closest?.('[data-note]');
+      if (nt) return noteForm($('#lifeForm'), logs.find(x => x.id === nt.dataset.note), () => { paintLifeDay(date, $('#lifeBox')); });
       if (t.closest?.('[data-work]')) return workForm(date, workOf(logs, date));
     };
   };
@@ -351,4 +355,59 @@ function workForm(date, w) {
     if (id === 'wSave') await lifePut('lifelogs', { ...it, deleted: false, off: $('#wOff').checked, start: $('#wStart').value || WORK.start, end: $('#wEnd').value || WORK.end });
     if (id === 'wSave' || id === 'wReset') { toast('改好了'); paintLifeDay(date, $('#lifeBox')); paintCalDots(date.slice(0, 7)); }
   };
+}
+
+/* ---------------- 💭 隨手記（v0.7.0，規劃 規劃/隨手記規劃_20261208_v1.md） ----------------
+   今天頁一張卡：打一句按「存」，自動記今天的日期、時間；不分類；預設 🔒 私密（週報第 7 項只數 kind 'log'，本來就不讀 note）。
+   存在 lifelogs（kind 'note'），跟補一筆一起由 syncLife 送雲端「生活紀錄/手動紀錄.json」，Code.gs 不用改。
+   輸入框刻意用 input 不用 textarea：app.js 的 focusin 會把最後點的 textarea 當成日記 🎤 的目標。 */
+const nowHM = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const notesOf = (logs, date) => logs.filter(x => x.kind === 'note' && x.date === date)
+  .sort((a, b) => String(b.time).localeCompare(String(a.time)) || String(b.upd || '').localeCompare(String(a.upd || '')));
+const noteRow = x => `<div class="qn" data-note="${esc(x.id)}" role="button" tabindex="0"><span class="qnt">${esc(x.time)}</span><span class="qnx">${esc(x.text)}</span>${x.private ? '<span class="qnl">🔒</span>' : ''}</div>`;
+
+async function paintNotes() {
+  const box = $('#noteBox'); if (!box) return;
+  const logs = await lifeList('lifelogs'), notes = notesOf(logs, localDate());
+  box.innerHTML = `<div class="card qncard">
+    <h2>💭 隨手記</h2>
+    <div class="qnrow"><input type="text" id="nIn" maxlength="300" enterkeyhint="done" autocomplete="off" placeholder="想到什麼，打一句就好"><button class="btn primary" id="nSave" type="button">存</button></div>
+    <div id="nForm"></div>
+    <div id="nList">${notes.map(noteRow).join('') || '<p class="muted small">今天還沒記。想用講的，按鍵盤上的麥克風。</p>'}</div>
+    <p class="muted small">預設 🔒 私密（小輝的週報不讀）；點一則可以修改。</p></div>`;
+  const save = async () => {
+    const inp = $('#nIn'), text = inp.value.trim();
+    if (!text) { toast('先打一句'); inp.focus(); return; }
+    await lifePut('lifelogs', { id: lifeId(), kind: 'note', date: localDate(), time: nowHM(), text, private: true });
+    toast('記好了'); await paintNotes();
+  };
+  box.onclick = async ev => {
+    ev.stopPropagation();
+    if (ev.target.id === 'nSave') return save();
+    const r = ev.target.closest?.('[data-note]');
+    if (r) noteForm($('#nForm'), logs.find(x => x.id === r.dataset.note), paintNotes);
+  };
+  $('#nIn').onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); save(); } };   // 注音選字的 Enter 不算
+}
+
+/* 改一則隨手記（今天頁、日曆那天都用這個）；class lform：sync 看到正在填就不重畫 */
+function noteForm(f, x, after) {
+  if (!f || !x) return;
+  f.innerHTML = `<div class="card lform"><p class="small" style="margin-top:0">💭 ${esc(niceDate(x.date))} ${esc(x.time)} 的隨手記</p>
+    <label class="field"><span>內容</span><input type="text" id="nText" maxlength="300" value="${esc(x.text)}"></label>
+    <label class="check"><input type="checkbox" id="nPriv" ${x.private ? 'checked' : ''}> 🔒 私密（小輝的週報不讀）</label>
+    <div class="row"><button class="btn primary" id="nOk" type="button">存</button><button class="btn" id="nCancel" type="button">取消</button><button class="btn" id="nDel" type="button">刪除</button></div></div>`;
+  f.onclick = async ev => {
+    ev.stopPropagation();
+    const id = ev.target.id;
+    if (id === 'nCancel') { f.innerHTML = ''; return; }
+    if (id === 'nDel') { if (!confirm('刪除這一則？')) return; await lifePut('lifelogs', { ...x, deleted: true }); toast('刪掉了'); await after(); return; }
+    if (id === 'nOk') {
+      const text = $('#nText').value.trim();
+      if (!text) { toast('內容是空的；不要了請按「刪除」'); return; }
+      await lifePut('lifelogs', { ...x, text, private: $('#nPriv').checked });
+      toast('改好了'); await after();
+    }
+  };
+  $('#nText').focus();
 }

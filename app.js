@@ -1,5 +1,5 @@
-/* 阿輝的心情日誌（repo 名 diary）v0.3.0：今天（小語、心情方塊、問題、自由日記、語音兩模式、心情、四它、安安、感恩、照片影片；可選日期補寫）、時間軸、日曆、設定。資料先存手機，有網路再送雲端。 */
-const APP_VERSION = '0.6.0';
+/* 阿輝的心情日誌（repo 名 diary）v0.7.0：今天（小語、心情方塊、💭 隨手記、問題、自由日記、語音兩模式、心情、四它、安安、感恩、照片影片；可選日期補寫）、時間軸、日曆、設定。資料先存手機，有網路再送雲端。 */
+const APP_VERSION = '0.7.0';
 const NEED_GS = 'v5';            // v0.6.0 生活日曆要 Code.gs v5（lifeSync、lifeMonth）；v4 的改日期、v3 的欄位 v5 都有
 const CHUNK = 8 * 1024 * 1024;   // 一塊 8 MiB（要是 256 KiB 的倍數）
 const MOODS = ['平靜', '歡喜', '感恩', '煩躁', '焦慮', '疲累', '低落'];
@@ -327,7 +327,7 @@ async function renderToday() {
       ${edit ? '' : `<div id="quoteBox"></div>${daysHtml(entries)}`}
     </div>
     <div class="under">
-    ${edit ? '' : '<div id="annivTop"></div>'}
+    ${edit ? '' : '<div id="noteBox"></div><div id="annivTop"></div>'}
     ${back && !edit ? `<p class="note">📅 這篇是補寫，會算在 ${esc(niceDate(draft.date))}。<button class="link" id="backToday">改回今天</button></p>` : ''}
     ${wrote && !edit ? `<p class="note">${back ? '這天' : '今天'}已經寫了 ${wrote} 篇，想再寫也可以。</p>` : ''}
     ${cfg?.url ? '' : '<p class="help">還沒連雲端，日記先存在手機。到「設定」填網址和密語就會送上去。</p>'}
@@ -380,6 +380,7 @@ async function renderToday() {
   let timer;
   const keep = () => { clearTimeout(timer); timer = setTimeout(() => keepDraft(draft), 300); };
   micTarget = $('#text');
+  paintNotes().catch(err => console.warn('隨手記', err));   // life.js：💭 隨手記（v0.7.0）；不 await，出錯也不擋日記的按鈕
   view.oninput = e => {
     const f = e.target.dataset?.f;
     if (f) { draft[f] = e.target.value; keep(); }
